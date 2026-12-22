@@ -23,28 +23,43 @@ def _infer_borough(wkt_str: str) -> str:
     return "Manhattan"
 
 
-def _load_nyc_roads() -> pd.DataFrame:
+def _load_nyc_roads() -> list[dict]:
     base_dir = os.path.dirname(os.path.abspath(__file__))
     csv_path = os.path.join(base_dir, "final_nyc_road_closures_predictions.csv")
     if os.path.exists(csv_path):
-        df = pd.read_csv(csv_path)
-        if "borough" not in [c.lower() for c in df.columns] and "the_geom" in df.columns:
-            df["borough"] = df["the_geom"].apply(_infer_borough)
-        return df
+        df = pd.read_csv(csv_path, dtype=str).fillna("")
+        records = df.to_dict(orient="records")
+        cleaned = []
+        for r in records:
+            geom = str(r.get("the_geom", ""))
+            borough = str(r.get("borough", "")).strip()
+            if not borough and geom:
+                borough = _infer_borough(geom)
+            street = (
+                str(r.get("street_name") or r.get("road_name") or r.get("street") or "NYC Road Segment").strip()
+            )
+            cleaned.append(
+                {
+                    "road_name": street,
+                    "street_name": street,
+                    "borough": borough or "Manhattan",
+                    "the_geom": geom,
+                }
+            )
+        if cleaned:
+            return cleaned
 
-    return pd.DataFrame(
-        [
-            {"street_name": "FDR Drive", "borough": "Manhattan", "status": "CLOSED", "reason": "Flood", "the_geom": "POINT (-73.9742 40.7359)"},
-            {"street_name": "Belt Pkwy", "borough": "Brooklyn", "status": "CLOSED", "reason": "Flood", "the_geom": "POINT (-73.9496 40.5855)"},
-            {"street_name": "Grand Central Pkwy", "borough": "Queens", "status": "CLOSED", "reason": "Snow/Ice", "the_geom": "POINT (-73.8448 40.7505)"},
-            {"street_name": "Major Deegan Expy", "borough": "Bronx", "status": "CLOSED", "reason": "Snow/Ice", "the_geom": "POINT (-73.9249 40.8225)"},
-            {"street_name": "Hylan Blvd", "borough": "Staten Island", "status": "CLOSED", "reason": "High Wind", "the_geom": "POINT (-74.0955 40.5681)"},
-        ]
-    )
+    return [
+        {"road_name": "FDR Drive", "street_name": "FDR Drive", "borough": "Manhattan", "the_geom": "POINT (-73.9742 40.7359)"},
+        {"road_name": "Belt Pkwy", "street_name": "Belt Pkwy", "borough": "Brooklyn", "the_geom": "POINT (-73.9496 40.5855)"},
+        {"road_name": "Grand Central Pkwy", "street_name": "Grand Central Pkwy", "borough": "Queens", "the_geom": "POINT (-73.8448 40.7505)"},
+        {"road_name": "Major Deegan Expy", "street_name": "Major Deegan Expy", "borough": "Bronx", "the_geom": "POINT (-73.9249 40.8225)"},
+        {"road_name": "Hylan Blvd", "street_name": "Hylan Blvd", "borough": "Staten Island", "the_geom": "POINT (-74.0955 40.5681)"},
+    ]
 
 
 def analyze_alert_and_predict_roads_smart(alert_text: str):
-    text = alert_text.lower()
+    text = str(alert_text).lower()
 
     # 1. حالات الإلغاء أو الطقس المستقر
     if any(word in text for word in ["cancel", "expired", "clear skies", "normal traffic"]):
@@ -54,8 +69,7 @@ def analyze_alert_and_predict_roads_smart(alert_text: str):
             "hazard_type": "None",
             "is_mock": False,
         }
-        empty_df = pd.DataFrame(columns=["road_name", "street_name", "borough", "status", "reason", "risk_level", "the_geom"])
-        return summary, empty_df
+        return summary, []
 
     # 2. تحديد نوع الخطر
     if any(w in text for w in ["snow", "blizzard", "ice", "winter", "freeze"]):
@@ -81,44 +95,33 @@ def analyze_alert_and_predict_roads_smart(alert_text: str):
 
     # 4. استخراج المناطق المذكورة في النص
     borough_keywords = {
-        "Manhattan": ["manhattan", "fdr", "west side"],
-        "Brooklyn": ["brooklyn", "belt pkwy", "bqe"],
+        "Manhattan": ["manhattan", "new york", "fdr", "west side"],
+        "Brooklyn": ["brooklyn", "kings", "belt pkwy", "bqe"],
         "Queens": ["queens", "grand central"],
         "Bronx": ["bronx", "deegan"],
-        "Staten Island": ["staten island", "hylan"],
+        "Staten Island": ["staten island", "richmond", "hylan"],
     }
     mentioned_boroughs = [
         b for b, keys in borough_keywords.items() if any(k in text for k in keys)
     ]
 
-    # 5. تصفية شوارع نيويورك الحقيقية وتنظيف أي قيم فارغة (NaN) تسبب خطأ 500
-    roads_df = _load_nyc_roads().copy()
-
-    if mentioned_boroughs and "borough" in roads_df.columns:
-        filtered = roads_df[roads_df["borough"].isin(mentioned_boroughs)].copy()
-        if filtered.empty:
-            filtered = roads_df.copy()
+    # 5. تصفية الشوارع وإرجاع قائمة قواميس بايثون نظيفة 100%
+    all_roads = _load_nyc_roads()
+    if mentioned_boroughs:
+        filtered = [r for r in all_roads if r["borough"] in mentioned_boroughs]
+        if not filtered:
+            filtered = all_roads
     else:
-        filtered = roads_df.copy()
+        filtered = all_roads
 
     dynamic_count = min(len(filtered), base_limit + len(mentioned_boroughs) * 3)
-    selected = filtered.head(dynamic_count).copy()
-
-    # ضمان وجود كل أسماء الأعمدة المتوقعة في main.py و app.py
-    street_col = next((c for c in selected.columns if "street" in c.lower() or "road" in c.lower() or "name" in c.lower()), None)
-    if street_col:
-        selected["road_name"] = selected[street_col].fillna("NYC Road Segment").astype(str)
-        selected["street_name"] = selected["road_name"]
-    else:
-        selected["road_name"] = "NYC Road Segment"
-        selected["street_name"] = "NYC Road Segment"
-
-    selected["status"] = road_status
-    selected["reason"] = hazard
-    selected["risk_level"] = severity
-
-    # استبدال أي NaN بنص فارغ لمنع خطأ 500 في FastAPI JSON serialization
-    selected = selected.fillna("")
+    selected = []
+    for r in filtered[:dynamic_count]:
+        item = dict(r)
+        item["status"] = road_status
+        item["reason"] = hazard
+        item["risk_level"] = severity
+        selected.append(item)
 
     summary = {
         "status": f"{severity} Risk - {hazard}",
