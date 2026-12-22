@@ -254,8 +254,10 @@ selected_statuses = st.sidebar.multiselect(
 
 map_style = st.sidebar.selectbox(
     "Map Basemap",
-    options=["CartoDB dark_matter", "CartoDB positron", "OpenStreetMap"],
+    options=["OpenStreetMap", "Esri WorldStreetMap"],
     index=0,
+)
+
 )
 
 if hours_col and pd.api.types.is_numeric_dtype(df[hours_col]):
