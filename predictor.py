@@ -1,25 +1,27 @@
 import os
+import re
 import pandas as pd
-from shapely import wkt
 
 
 def _infer_borough(wkt_str: str) -> str:
     try:
-        geom = wkt.loads(str(wkt_str))
-        pt = geom.centroid
-        lon, lat = pt.x, pt.y
-        if lat < 40.65 and lon < -74.05:
-            return "Staten Island"
-        elif lat >= 40.798 and lon >= -73.935:
-            return "Bronx"
-        elif lon >= -73.96 and lat >= 40.68:
-            return "Queens"
-        elif lat < 40.705 and lon >= -74.045:
-            return "Brooklyn"
-        else:
-            return "Manhattan"
+        # استخراج أول زوج إحداثيات (خط الطول ودائرة العرض) مباشرة بدون مكتبة shapely
+        nums = [float(x) for x in re.findall(r"-?\d+\.\d+", str(wkt_str))]
+        if len(nums) >= 2:
+            lon, lat = nums[0], nums[1]
+            if lat < 40.65 and lon < -74.05:
+                return "Staten Island"
+            elif lat >= 40.798 and lon >= -73.935:
+                return "Bronx"
+            elif lon >= -73.96 and lat >= 40.68:
+                return "Queens"
+            elif lat < 40.705 and lon >= -74.045:
+                return "Brooklyn"
+            else:
+                return "Manhattan"
     except Exception:
-        return "Manhattan"
+        pass
+    return "Manhattan"
 
 
 def _load_nyc_roads() -> pd.DataFrame:
@@ -31,7 +33,6 @@ def _load_nyc_roads() -> pd.DataFrame:
             df["borough"] = df["the_geom"].apply(_infer_borough)
         return df
 
-    # احتياطي في حال عدم العثور على الملف
     return pd.DataFrame(
         [
             {"street_name": "FDR Drive", "borough": "Manhattan", "status": "CLOSED", "reason": "Flood", "the_geom": "POINT (-73.9742 40.7359)"},
@@ -46,7 +47,7 @@ def _load_nyc_roads() -> pd.DataFrame:
 def analyze_alert_and_predict_roads_smart(alert_text: str):
     text = alert_text.lower()
 
-    # 1. فحص حالات الإلغاء أو الطقس المستقر (Context Negation Check)
+    # 1. فحص حالات الإلغاء أو الطقس المستقر
     if any(word in text for word in ["cancel", "expired", "clear skies", "normal traffic"]):
         summary = {
             "status": "Alert Cancelled / Safe",
@@ -101,7 +102,6 @@ def analyze_alert_and_predict_roads_smart(alert_text: str):
     else:
         filtered = roads_df.copy()
 
-    # تحديد العدد ديناميكياً حسب الخطورة وعدد المناطق
     dynamic_count = min(len(filtered), base_limit + len(mentioned_boroughs) * 3)
     selected = filtered.head(dynamic_count).copy()
 
