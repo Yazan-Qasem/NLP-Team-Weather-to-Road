@@ -203,6 +203,28 @@ def find_col(df: pd.DataFrame, candidates: list[str]):
 
 
 df, is_mock, source_name = load_predictions()
+def infer_borough_from_geom(wkt_str):
+    try:
+        geom = wkt.loads(str(wkt_str))
+        pt = geom.centroid
+        lon, lat = pt.x, pt.y
+        if lat < 40.65 and lon < -74.05:
+            return "Staten Island"
+        elif lat >= 40.798 and lon >= -73.935:
+            return "Bronx"
+        elif lon >= -73.96 and lat >= 40.68:
+            return "Queens"
+        elif lat < 40.705 and lon >= -74.045:
+            return "Brooklyn"
+        else:
+            return "Manhattan"
+    except Exception:
+        return "NYC"
+
+if "borough" not in [c.lower() for c in df.columns] and "the_geom" in [c.lower() for c in df.columns]:
+    geom_c = [c for c in df.columns if c.lower() == "the_geom"][0]
+    df["borough"] = df[geom_c].apply(infer_borough_from_geom)
+
 
 street_col = find_col(df, ["street_name", "street", "road", "name"])
 borough_col = find_col(df, ["borough", "area", "zone"])
