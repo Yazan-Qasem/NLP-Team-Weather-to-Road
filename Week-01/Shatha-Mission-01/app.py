@@ -5,6 +5,7 @@ import streamlit as st
 from shapely import wkt
 from streamlit_folium import st_folium
 
+
 # ---------------------------------------------------------
 # Page Configuration
 # ---------------------------------------------------------
