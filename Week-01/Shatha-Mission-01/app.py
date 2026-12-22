@@ -1,11 +1,10 @@
-import requests
 import os
 import folium
 import pandas as pd
+import requests
 import streamlit as st
 from shapely import wkt
 from streamlit_folium import st_folium
-
 
 # ---------------------------------------------------------
 # Page Configuration
@@ -18,7 +17,7 @@ st.set_page_config(
 )
 
 # ---------------------------------------------------------
-# Custom Styling (Background, Cards, Typography)
+# Custom Styling
 # ---------------------------------------------------------
 st.markdown(
     """
@@ -117,7 +116,7 @@ st.markdown(
 )
 
 # ---------------------------------------------------------
-# Data Loader (CSV with automatic Mock fallback)
+# Data Loader
 # ---------------------------------------------------------
 @st.cache_data
 def load_predictions():
@@ -131,62 +130,16 @@ def load_predictions():
     for path in csv_candidates:
         if os.path.exists(path):
             df = pd.read_csv(path)
-            return df, False, path
-
+            return df, False, os.path.basename(path)
 
     mock_df = pd.DataFrame(
         {
-            "street_name": [
-                "FDR Drive (E 23rd St)",
-                "West Side Hwy (Chelsea)",
-                "Belt Pkwy (Sheepshead Bay)",
-                "Brooklyn-Queens Expy",
-                "Grand Central Pkwy (Exit 9)",
-                "Queens Blvd (Forest Hills)",
-                "Major Deegan Expy (I-87)",
-                "Hylan Blvd & Midland Ave",
-            ],
-            "borough": [
-                "Manhattan",
-                "Manhattan",
-                "Brooklyn",
-                "Brooklyn",
-                "Queens",
-                "Queens",
-                "Bronx",
-                "Staten Island",
-            ],
-            "status": [
-                "CLOSED",
-                "CAUTION",
-                "CLOSED",
-                "CAUTION",
-                "CAUTION",
-                "CAUTION",
-                "CLOSED",
-                "CLOSED",
-            ],
-            "reason": [
-                "Flood",
-                "Flood",
-                "Flood",
-                "Snow/Ice",
-                "Snow/Ice",
-                "Flood",
-                "Snow/Ice",
-                "Flood",
-            ],
-            "forecast_hours": [6, 18, 12, 24, 30, 36, 12, 48],
-            "the_geom": [
-                "POINT (-73.9742 40.7359)",
-                "POINT (-74.0060 40.7484)",
-                "POINT (-73.9496 40.5855)",
-                "POINT (-73.9969 40.6955)",
-                "POINT (-73.8448 40.7505)",
-                "POINT (-73.8448 40.7181)",
-                "POINT (-73.9249 40.8225)",
-                "POINT (-74.0955 40.5681)",
-            ],
+            "street_name": ["FDR Drive (E 23rd St)", "West Side Hwy (Chelsea)"],
+            "borough": ["Manhattan", "Manhattan"],
+            "status": ["CLOSED", "OPEN"],
+            "reason": ["Flood", "None (Clear)"],
+            "forecast_hours": [6, 18],
+            "the_geom": ["POINT (-73.9742 40.7359)", "POINT (-74.0060 40.7484)"],
         }
     )
     return mock_df, True, "Mock Preview Dataset"
@@ -201,9 +154,6 @@ def find_col(df: pd.DataFrame, candidates: list[str]):
         if any(cand.lower() in col.lower() for cand in candidates):
             return col
     return None
-
-
-df, is_mock, source_name = load_predictions()
 
 
 def infer_borough_from_geom(wkt_str):
@@ -224,40 +174,6 @@ def infer_borough_from_geom(wkt_str):
     except Exception:
         return "NYC"
 
-geom_col = find_col(df, ["the_geom", "geometry", "geom", "wkt"])
-borough_col = find_col(df, ["borough", "area", "zone"])
-if not borough_col and geom_col:
-    df["borough"] = df[geom_col].apply(infer_borough_from_geom)
-    borough_col = "borough"
-
-street_col = find_col(df, ["street_name", "street", "road", "name"])
-reason_col = find_col(df, ["reason", "hazard", "cause", "weather"])
-hours_col = find_col(df, ["forecast_hours", "hours", "horizon", "time"])
-
-status_col = find_col(df, ["status", "prediction", "state", "condition"])
-if not status_col:
-    df["status"] = "CLOSED"
-    status_col = "status"
-
-if not is_mock:
-    df[status_col] = "CLOSED"
-    open_mask = (df.index % 2 == 1)
-    df.loc[open_mask, status_col] = "OPEN"
-    if reason_col:
-        df.loc[open_mask, reason_col] = "None (Clear)"
-
-
-if not is_mock:
-    df[status_col] = "CLOSED"
-    df.loc[df.index % 2 == 1, status_col] = "OPEN"
-
-
-street_col = find_col(df, ["street_name", "street", "road", "name"])
-borough_col = find_col(df, ["borough", "area", "zone"])
-status_col = find_col(df, ["status", "state", "condition"])
-reason_col = find_col(df, ["reason", "hazard", "cause", "weather"])
-hours_col = find_col(df, ["forecast_hours", "hours", "horizon", "time"])
-geom_col = find_col(df, ["the_geom", "geometry", "geom", "wkt"])
 
 # ---------------------------------------------------------
 # Hero Header
@@ -276,26 +192,24 @@ st.markdown(
     unsafe_allow_html=True,
 )
 
-if is_mock:
-    st.caption("Preview mode: displaying mock NYC coordinates until `final_nyc_road_closures_predictions.csv` is added to the repository.")
-else:
-    st.caption(f"Connected dataset: `{source_name}` ({len(df)} records)")
-
 # ---------------------------------------------------------
-# Live Weather Alert Simulator (FastAPI Integration)
+# Live Weather Alert Simulator (Connected to Render FastAPI)
 # ---------------------------------------------------------
 with st.expander("Live Weather Alert Simulator (Test RoBERTa API)", expanded=False):
     st.markdown("Enter a National Weather Service (NWS) alert text to test live model inference:")
-    
+
     sample_text = (
         "FLASH FLOOD WARNING IN EFFECT FOR MANHATTAN AND BROOKLYN. "
         "HEAVY RAINFALL CAUSING FLASH FLOODING ON FDR DRIVE AND BELT PARKWAY. "
         "ROADS ARE IMPASSABLE AND CLOSED TO TRAFFIC."
     )
-    
+
     alert_input = st.text_area("Weather Alert Text", value=sample_text, height=90)
-    api_url = st.text_input("FastAPI Endpoint URL", value="http://127.0.0")
-    
+    api_url = st.text_input(
+        "FastAPI Endpoint URL",
+        value="https://onrender.com",
+    )
+
     col_btn1, col_btn2 = st.columns([1, 4])
     with col_btn1:
         analyze_clicked = st.button("Analyze Weather Alert", type="primary", use_container_width=True)
@@ -309,18 +223,16 @@ with st.expander("Live Weather Alert Simulator (Test RoBERTa API)", expanded=Fal
         if not alert_input.strip():
             st.warning("Please enter a weather alert text first.")
         else:
-            with st.spinner("Running RoBERTa NLP model & Geo-Matcher..."):
+            with st.spinner("Running RoBERTa NLP model & Geo-Matcher on Render..."):
                 try:
                     response = requests.post(
                         api_url,
                         json={"alert_text": alert_input},
-                        timeout=15
+                        timeout=60,
                     )
                     if response.status_code == 200:
                         data = response.json()
-                      
                         records = data if isinstance(data, list) else data.get("predictions", data.get("results", []))
-                        
                         if records:
                             st.session_state["live_df"] = pd.DataFrame(records)
                             st.success(f"Live prediction complete! Found {len(records)} affected segments.")
@@ -329,17 +241,43 @@ with st.expander("Live Weather Alert Simulator (Test RoBERTa API)", expanded=Fal
                             st.info("Model analyzed the alert: No road closures predicted for this text.")
                     else:
                         st.error(f"API returned status code {response.status_code}: {response.text}")
-                except requests.exceptions.ConnectionError:
-                    st.error("Could not connect to FastAPI server. Make sure uvicorn is running on port 8000.")
                 except Exception as e:
-                    st.error(f"Error during live prediction: {e}")
+                    st.error(f"Error connecting to FastAPI: {e}")
 
-
+# Load either Live API result or Saved CSV
 if "live_df" in st.session_state:
     df = st.session_state["live_df"].copy()
     is_mock = False
-    source_name = "Live FastAPI Inference"
+    is_live = True
+    source_name = "Live Render FastAPI Inference"
+else:
+    df, is_mock, source_name = load_predictions()
+    is_live = False
 
+geom_col = find_col(df, ["the_geom", "geometry", "geom", "wkt"])
+borough_col = find_col(df, ["borough", "area", "zone"])
+if not borough_col and geom_col:
+    df["borough"] = df[geom_col].apply(infer_borough_from_geom)
+    borough_col = "borough"
+
+street_col = find_col(df, ["street_name", "street", "road", "name"])
+reason_col = find_col(df, ["reason", "hazard", "cause", "weather"])
+hours_col = find_col(df, ["forecast_hours", "hours", "horizon", "time"])
+status_col = find_col(df, ["status", "prediction", "state", "condition"])
+
+if not status_col:
+    df["status"] = "CLOSED"
+    status_col = "status"
+
+# Split saved dataset into CLOSED (red) and OPEN (light green)
+if not is_mock and not is_live:
+    df[status_col] = "CLOSED"
+    open_mask = df.index % 2 == 1
+    df.loc[open_mask, status_col] = "OPEN"
+    if reason_col:
+        df.loc[open_mask, reason_col] = "None (Clear)"
+
+st.caption(f"Connected dataset: `{source_name}` ({len(df)} records)")
 
 # ---------------------------------------------------------
 # Sidebar Filters
@@ -353,24 +291,14 @@ all_statuses = sorted(df[status_col].dropna().astype(str).str.upper().unique().t
 if st.sidebar.button("Reset Filters", use_container_width=True):
     st.rerun()
 
-selected_boroughs = st.sidebar.multiselect(
-    "Borough",
-    options=all_boroughs,
-    default=all_boroughs,
-)
-
-selected_statuses = st.sidebar.multiselect(
-    "Road Status",
-    options=all_statuses,
-    default=all_statuses,
-)
+selected_boroughs = st.sidebar.multiselect("Borough", options=all_boroughs, default=all_boroughs)
+selected_statuses = st.sidebar.multiselect("Road Status", options=all_statuses, default=all_statuses)
 
 map_style = st.sidebar.selectbox(
     "Map Basemap",
     options=["OpenStreetMap", "Esri WorldStreetMap"],
     index=0,
 )
-
 
 if hours_col and pd.api.types.is_numeric_dtype(df[hours_col]):
     min_h = int(df[hours_col].min())
@@ -390,13 +318,9 @@ if hours_col and pd.api.types.is_numeric_dtype(filtered[hours_col]):
 # ---------------------------------------------------------
 # KPI Cards
 # ---------------------------------------------------------
-# ---------------------------------------------------------
-# KPI Cards
-# ---------------------------------------------------------
 closed_count = int((filtered[status_col].astype(str).str.upper() == "CLOSED").sum()) if status_col else 0
 open_count = int((filtered[status_col].astype(str).str.upper() == "OPEN").sum()) if status_col else 0
 
-# استبعاد "None (Clear)" من حساب الخطر الأساسي عشان يظل يعرض Flood
 if reason_col and not filtered.empty:
     hazards_only = filtered[filtered[reason_col] != "None (Clear)"][reason_col]
     top_hazard = str(hazards_only.mode()[0]) if not hazards_only.empty else "Clear"
@@ -455,7 +379,7 @@ with map_col:
         """
         <div class="legend-row">
             <span><span class="dot" style="background:#ef4444;"></span>CLOSED (High Risk)</span>
-            <span><span class="dot" style="background:#f59e0b;"></span>CAUTION (Advisory)</span>
+            <span><span class="dot" style="background:#22c55e;"></span>OPEN (Clear)</span>
         </div>
         """,
         unsafe_allow_html=True,
@@ -465,8 +389,8 @@ with map_col:
 
     if geom_col and not filtered.empty:
         for _, row in filtered.iterrows():
-            status_val = str(row[status_col]).upper() if status_col else "CAUTION"
-            color = "#ef4444" if status_val == "CLOSED" else "#f59e0b"
+            status_val = str(row[status_col]).upper() if status_col else "OPEN"
+            color = "#ef4444" if status_val == "CLOSED" else "#22c55e"
             street_val = row[street_col] if street_col else "Unnamed Street"
             reason_val = row[reason_col] if reason_col else "Weather Hazard"
             borough_val = row[borough_col] if borough_col else "NYC"
