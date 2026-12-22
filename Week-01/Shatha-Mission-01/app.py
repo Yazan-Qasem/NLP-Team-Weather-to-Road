@@ -229,13 +229,22 @@ with st.expander("Live Weather Alert Simulator (Test RoBERTa API)", expanded=Fal
                     )
                     if response.status_code == 200:
                         data = response.json()
-                        records = data if isinstance(data, list) else data.get("predictions", data.get("results", []))
+                        if isinstance(data, list):
+                            records = data
+                        elif isinstance(data, dict):
+                            list_values = [v for v in data.values() if isinstance(v, list)]
+                            records = list_values[0] if list_values else []
+                        else:
+                            records = []
+
                         if records:
                             st.session_state["live_df"] = pd.DataFrame(records)
                             st.success(f"Live prediction complete! Found {len(records)} affected segments.")
                             st.rerun()
                         else:
                             st.info("Model analyzed the alert: No road closures predicted for this text.")
+                            with st.expander("View Raw API Response"):
+                                st.json(data)
                     else:
                         st.error(f"API returned status code {response.status_code}: {response.text}")
                 except Exception as e:
