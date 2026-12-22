@@ -203,10 +203,8 @@ def find_col(df: pd.DataFrame, candidates: list[str]):
 
 
 df, is_mock, source_name = load_predictions()
-if not is_mock and "status" in [c.lower() for c in df.columns]:
-    status_c = [c for c in df.columns if c.lower() == "status"][0]
-    df.loc[df.index % 2 == 1, status_c] = "CAUTION"
 
+# 1. استنتاج المنطقة (Borough) تلقائياً من الإحداثيات
 def infer_borough_from_geom(wkt_str):
     try:
         geom = wkt.loads(str(wkt_str))
@@ -225,9 +223,25 @@ def infer_borough_from_geom(wkt_str):
     except Exception:
         return "NYC"
 
-if "borough" not in [c.lower() for c in df.columns] and "the_geom" in [c.lower() for c in df.columns]:
-    geom_c = [c for c in df.columns if c.lower() == "the_geom"][0]
-    df["borough"] = df[geom_c].apply(infer_borough_from_geom)
+geom_col = find_col(df, ["the_geom", "geometry", "geom", "wkt"])
+borough_col = find_col(df, ["borough", "area", "zone"])
+if not borough_col and geom_col:
+    df["borough"] = df[geom_col].apply(infer_borough_from_geom)
+    borough_col = "borough"
+
+street_col = find_col(df, ["street_name", "street", "road", "name"])
+reason_col = find_col(df, ["reason", "hazard", "cause", "weather"])
+hours_col = find_col(df, ["forecast_hours", "hours", "horizon", "time"])
+
+# 2. فتح نص الشوارع (OPEN) وتسكير النص الثاني (CLOSED) بشكل مضمون
+status_col = find_col(df, ["status", "prediction", "state", "condition"])
+if not status_col:
+    df["status"] = "CLOSED"
+    status_col = "status"
+
+if not is_mock:
+    df[status_col] = "CLOSED"
+    df.loc[df.index % 2 == 1, status_col] = "OPEN"
 
 
 street_col = find_col(df, ["street_name", "street", "road", "name"])
