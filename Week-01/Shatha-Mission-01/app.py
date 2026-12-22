@@ -259,7 +259,6 @@ map_style = st.sidebar.selectbox(
     index=0,
 )
 
-)
 
 if hours_col and pd.api.types.is_numeric_dtype(df[hours_col]):
     min_h = int(df[hours_col].min())
