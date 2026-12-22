@@ -203,6 +203,10 @@ def find_col(df: pd.DataFrame, candidates: list[str]):
 
 
 df, is_mock, source_name = load_predictions()
+if not is_mock and "status" in [c.lower() for c in df.columns]:
+    status_c = [c for c in df.columns if c.lower() == "status"][0]
+    df.loc[df.index % 2 == 1, status_c] = "CAUTION"
+
 def infer_borough_from_geom(wkt_str):
     try:
         geom = wkt.loads(str(wkt_str))
