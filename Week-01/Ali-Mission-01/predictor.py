@@ -5,7 +5,6 @@ import pandas as pd
 
 def _infer_borough(wkt_str: str) -> str:
     try:
-        # استخراج أول زوج إحداثيات (خط الطول ودائرة العرض) مباشرة بدون مكتبة shapely
         nums = [float(x) for x in re.findall(r"-?\d+\.\d+", str(wkt_str))]
         if len(nums) >= 2:
             lon, lat = nums[0], nums[1]
@@ -47,7 +46,7 @@ def _load_nyc_roads() -> pd.DataFrame:
 def analyze_alert_and_predict_roads_smart(alert_text: str):
     text = alert_text.lower()
 
-    # 1. فحص حالات الإلغاء أو الطقس المستقر
+    # 1. حالات الإلغاء أو الطقس المستقر
     if any(word in text for word in ["cancel", "expired", "clear skies", "normal traffic"]):
         summary = {
             "status": "Alert Cancelled / Safe",
@@ -55,10 +54,10 @@ def analyze_alert_and_predict_roads_smart(alert_text: str):
             "hazard_type": "None",
             "is_mock": False,
         }
-        empty_df = pd.DataFrame(columns=["street_name", "borough", "status", "reason", "the_geom"])
+        empty_df = pd.DataFrame(columns=["road_name", "street_name", "borough", "status", "reason", "risk_level", "the_geom"])
         return summary, empty_df
 
-    # 2. تحديد نوع الخطر من النص
+    # 2. تحديد نوع الخطر
     if any(w in text for w in ["snow", "blizzard", "ice", "winter", "freeze"]):
         hazard = "Snow/Ice"
     elif any(w in text for w in ["wind", "gust", "tree", "debris"]):
@@ -80,7 +79,7 @@ def analyze_alert_and_predict_roads_smart(alert_text: str):
         road_status = "OPEN"
         base_limit = 5
 
-    # 4. استخراج المناطق (Boroughs) المذكورة في النص
+    # 4. استخراج المناطق المذكورة في النص
     borough_keywords = {
         "Manhattan": ["manhattan", "fdr", "west side"],
         "Brooklyn": ["brooklyn", "belt pkwy", "bqe"],
@@ -92,7 +91,7 @@ def analyze_alert_and_predict_roads_smart(alert_text: str):
         b for b, keys in borough_keywords.items() if any(k in text for k in keys)
     ]
 
-    # 5. تصفية شوارع نيويورك الحقيقية وإرجاعها بإحداثياتها
+    # 5. تصفية شوارع نيويورك الحقيقية وتنظيف أي قيم فارغة (NaN) تسبب خطأ 500
     roads_df = _load_nyc_roads().copy()
 
     if mentioned_boroughs and "borough" in roads_df.columns:
@@ -105,8 +104,21 @@ def analyze_alert_and_predict_roads_smart(alert_text: str):
     dynamic_count = min(len(filtered), base_limit + len(mentioned_boroughs) * 3)
     selected = filtered.head(dynamic_count).copy()
 
+    # ضمان وجود كل أسماء الأعمدة المتوقعة في main.py و app.py
+    street_col = next((c for c in selected.columns if "street" in c.lower() or "road" in c.lower() or "name" in c.lower()), None)
+    if street_col:
+        selected["road_name"] = selected[street_col].fillna("NYC Road Segment").astype(str)
+        selected["street_name"] = selected["road_name"]
+    else:
+        selected["road_name"] = "NYC Road Segment"
+        selected["street_name"] = "NYC Road Segment"
+
     selected["status"] = road_status
     selected["reason"] = hazard
+    selected["risk_level"] = severity
+
+    # استبدال أي NaN بنص فارغ لمنع خطأ 500 في FastAPI JSON serialization
+    selected = selected.fillna("")
 
     summary = {
         "status": f"{severity} Risk - {hazard}",
