@@ -329,13 +329,19 @@ if hours_col and pd.api.types.is_numeric_dtype(filtered[hours_col]):
 # ---------------------------------------------------------
 # KPI Cards
 # ---------------------------------------------------------
+# ---------------------------------------------------------
+# KPI Cards
+# ---------------------------------------------------------
 closed_count = int((filtered[status_col].astype(str).str.upper() == "CLOSED").sum()) if status_col else 0
-caution_count = int((filtered[status_col].astype(str).str.upper() == "CAUTION").sum()) if status_col else 0
-top_hazard = (
-    str(filtered[reason_col].mode()[0])
-    if (reason_col and not filtered.empty and not filtered[reason_col].mode().empty)
-    else "N/A"
-)
+open_count = int((filtered[status_col].astype(str).str.upper() == "OPEN").sum()) if status_col else 0
+
+# استبعاد "None (Clear)" من حساب الخطر الأساسي عشان يظل يعرض Flood
+if reason_col and not filtered.empty:
+    hazards_only = filtered[filtered[reason_col] != "None (Clear)"][reason_col]
+    top_hazard = str(hazards_only.mode()[0]) if not hazards_only.empty else "Clear"
+else:
+    top_hazard = "N/A"
+
 total_monitored = len(filtered)
 
 k1, k2, k3, k4 = st.columns(4)
@@ -351,9 +357,9 @@ with k1:
 with k2:
     st.markdown(
         f"""<div class="kpi-card">
-            <div class="kpi-label">Caution Zones</div>
-            <div class="kpi-value" style="color:#fbbf24;">{caution_count}</div>
-            <div class="kpi-sub">Advisory & slowdowns</div>
+            <div class="kpi-label">Open Roads</div>
+            <div class="kpi-value" style="color:#22c55e;">{open_count}</div>
+            <div class="kpi-sub">Clear & safe for traffic</div>
         </div>""",
         unsafe_allow_html=True,
     )
