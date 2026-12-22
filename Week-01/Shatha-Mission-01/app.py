@@ -120,7 +120,10 @@ st.markdown(
 # ---------------------------------------------------------
 @st.cache_data
 def load_predictions():
+    base_dir = os.path.dirname(os.path.abspath(__file__))
     csv_candidates = [
+        os.path.join(base_dir, "final_nyc_road_closures_predictions.csv"),
+        os.path.join(base_dir, "data", "final_nyc_road_closures_predictions.csv"),
         "final_nyc_road_closures_predictions.csv",
         "data/final_nyc_road_closures_predictions.csv",
     ]
@@ -128,6 +131,7 @@ def load_predictions():
         if os.path.exists(path):
             df = pd.read_csv(path)
             return df, False, path
+
 
     mock_df = pd.DataFrame(
         {
