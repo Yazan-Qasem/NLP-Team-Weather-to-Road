@@ -144,7 +144,6 @@ def load_predictions():
     )
     return mock_df, True, "Mock Preview Dataset"
 
-
 def find_col(df: pd.DataFrame, candidates: list[str]):
     lower_map = {c.lower(): c for c in df.columns}
     for cand in candidates:
@@ -154,7 +153,6 @@ def find_col(df: pd.DataFrame, candidates: list[str]):
         if any(cand.lower() in col.lower() for cand in candidates):
             return col
     return None
-
 
 def infer_borough_from_geom(wkt_str):
     try:
@@ -173,7 +171,6 @@ def infer_borough_from_geom(wkt_str):
             return "Manhattan"
     except Exception:
         return "NYC"
-
 
 # ---------------------------------------------------------
 # Hero Header
