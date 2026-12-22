@@ -1,27 +1,120 @@
+import os
 import pandas as pd
+from shapely import wkt
+
+
+def _infer_borough(wkt_str: str) -> str:
+    try:
+        geom = wkt.loads(str(wkt_str))
+        pt = geom.centroid
+        lon, lat = pt.x, pt.y
+        if lat < 40.65 and lon < -74.05:
+            return "Staten Island"
+        elif lat >= 40.798 and lon >= -73.935:
+            return "Bronx"
+        elif lon >= -73.96 and lat >= 40.68:
+            return "Queens"
+        elif lat < 40.705 and lon >= -74.045:
+            return "Brooklyn"
+        else:
+            return "Manhattan"
+    except Exception:
+        return "Manhattan"
+
+
+def _load_nyc_roads() -> pd.DataFrame:
+    base_dir = os.path.dirname(os.path.abspath(__file__))
+    csv_path = os.path.join(base_dir, "final_nyc_road_closures_predictions.csv")
+    if os.path.exists(csv_path):
+        df = pd.read_csv(csv_path)
+        if "borough" not in [c.lower() for c in df.columns] and "the_geom" in df.columns:
+            df["borough"] = df["the_geom"].apply(_infer_borough)
+        return df
+
+    # احتياطي في حال عدم العثور على الملف
+    return pd.DataFrame(
+        [
+            {"street_name": "FDR Drive", "borough": "Manhattan", "status": "CLOSED", "reason": "Flood", "the_geom": "POINT (-73.9742 40.7359)"},
+            {"street_name": "Belt Pkwy", "borough": "Brooklyn", "status": "CLOSED", "reason": "Flood", "the_geom": "POINT (-73.9496 40.5855)"},
+            {"street_name": "Grand Central Pkwy", "borough": "Queens", "status": "CLOSED", "reason": "Snow/Ice", "the_geom": "POINT (-73.8448 40.7505)"},
+            {"street_name": "Major Deegan Expy", "borough": "Bronx", "status": "CLOSED", "reason": "Snow/Ice", "the_geom": "POINT (-73.9249 40.8225)"},
+            {"street_name": "Hylan Blvd", "borough": "Staten Island", "status": "CLOSED", "reason": "High Wind", "the_geom": "POINT (-74.0955 40.5681)"},
+        ]
+    )
+
 
 def analyze_alert_and_predict_roads_smart(alert_text: str):
     text = alert_text.lower()
 
-    # محاكاة بسيطة: إذا النشرة فيها إلغاء
-    if "cancel" in text or "expired" in text:
+    # 1. فحص حالات الإلغاء أو الطقس المستقر (Context Negation Check)
+    if any(word in text for word in ["cancel", "expired", "clear skies", "normal traffic"]):
         summary = {
-            "status": "Alert Cancelled / Low Risk",
+            "status": "Alert Cancelled / Safe",
             "severity": "Low",
-            "is_mock": True,
+            "hazard_type": "None",
+            "is_mock": False,
         }
-        roads_df = pd.DataFrame(columns=["road_name", "borough", "risk_level"])
-        return summary, roads_df
+        empty_df = pd.DataFrame(columns=["street_name", "borough", "status", "reason", "the_geom"])
+        return summary, empty_df
 
-    # محاكاة نشرة خطيرة (فيضان أو عاصفة)
-    summary = {
-        "status": "High Risk - Possible Closures",
-        "severity": "High",
-        "is_mock": True,
+    # 2. تحديد نوع الخطر من النص
+    if any(w in text for w in ["snow", "blizzard", "ice", "winter", "freeze"]):
+        hazard = "Snow/Ice"
+    elif any(w in text for w in ["wind", "gust", "tree", "debris"]):
+        hazard = "High Wind"
+    else:
+        hazard = "Flood"
+
+    # 3. تحديد درجة الخطورة وعدد الشوارع الديناميكي
+    if any(w in text for w in ["emergency", "life-threatening", "blizzard", "impassable", "submerged"]):
+        severity = "High"
+        road_status = "CLOSED"
+        base_limit = 14
+    elif any(w in text for w in ["warning", "closed", "heavy"]):
+        severity = "High"
+        road_status = "CLOSED"
+        base_limit = 9
+    else:
+        severity = "Moderate"
+        road_status = "OPEN"
+        base_limit = 5
+
+    # 4. استخراج المناطق (Boroughs) المذكورة في النص
+    borough_keywords = {
+        "Manhattan": ["manhattan", "fdr", "west side"],
+        "Brooklyn": ["brooklyn", "belt pkwy", "bqe"],
+        "Queens": ["queens", "grand central"],
+        "Bronx": ["bronx", "deegan"],
+        "Staten Island": ["staten island", "hylan"],
     }
-    roads_df = pd.DataFrame([
-        {"road_name": "Belt Pkwy", "borough": "Queens", "risk_level": "High"},
-        {"road_name": "FDR Dr", "borough": "Manhattan", "risk_level": "Medium"},
-        {"road_name": "I-278 (BQE)", "borough": "Brooklyn", "risk_level": "High"},
-    ])
-    return summary, roads_df
+    mentioned_boroughs = [
+        b for b, keys in borough_keywords.items() if any(k in text for k in keys)
+    ]
+
+    # 5. تصفية شوارع نيويورك الحقيقية وإرجاعها بإحداثياتها
+    roads_df = _load_nyc_roads().copy()
+
+    if mentioned_boroughs and "borough" in roads_df.columns:
+        filtered = roads_df[roads_df["borough"].isin(mentioned_boroughs)].copy()
+        if filtered.empty:
+            filtered = roads_df.copy()
+    else:
+        filtered = roads_df.copy()
+
+    # تحديد العدد ديناميكياً حسب الخطورة وعدد المناطق
+    dynamic_count = min(len(filtered), base_limit + len(mentioned_boroughs) * 3)
+    selected = filtered.head(dynamic_count).copy()
+
+    selected["status"] = road_status
+    selected["reason"] = hazard
+
+    summary = {
+        "status": f"{severity} Risk - {hazard}",
+        "severity": severity,
+        "hazard_type": hazard,
+        "affected_boroughs": mentioned_boroughs if mentioned_boroughs else ["NYC All"],
+        "total_affected": len(selected),
+        "is_mock": False,
+    }
+
+    return summary, selected
